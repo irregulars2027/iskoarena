@@ -1,44 +1,24 @@
-// Dashboard V2 — types, mock data, and the tRPC → V2 match adapter.
+// Dashboard V2 — types and the tRPC → V2 match adapter.
 //
 // Live data sources:
 //   - matches:        trpc.match.getAll               (wired via toV2Match)
 //   - standings:      trpc.match.getStandings         (consumed by StandingsWidget)
 //   - top performer:  trpc.featuredPlayer.getCurrent  (consumed by TopPerformerCard)
-//
-// Static fallbacks (no backend yet):
-//   - NEWS: headlines feed (until a news router exists)
 
 import { formatMatchTime } from "@/lib/format-match-date";
 import { pickSportPhoto } from "@/lib/sport-photos";
 
-// ── College codes ────────────────────────────────────────────────────────────
-// teams.org is the canonical college code per project memory.
-export type CollegeCode = "COS" | "CSS" | "CCAD" | "SOM";
+// ── Colleges ─────────────────────────────────────────────────────────────────
+import { COLLEGE_IDENTITY, toCollegeCode, type CollegeCode } from "@/lib/colleges";
+export { toCollegeCode, type CollegeCode };
 
-const VALID_CODES: readonly CollegeCode[] = ["COS", "CSS", "CCAD", "SOM"];
+const pick = (key: "logo" | "color") =>
+  Object.fromEntries(
+    Object.values(COLLEGE_IDENTITY).map((c) => [c.code, c[key]])
+  ) as Record<CollegeCode, string>;
 
-/** Narrows an unknown string to CollegeCode | null. */
-export function toCollegeCode(s: string | null | undefined): CollegeCode | null {
-  if (!s) return null;
-  const upper = s.toUpperCase() as CollegeCode;
-  return VALID_CODES.includes(upper) ? upper : null;
-}
-
-// Public paths — files live in /public/colleges/*.jpg
-export const COLLEGE_LOGOS: Record<CollegeCode, string> = {
-  COS: "/colleges/cos_logo.jpg",
-  CSS: "/colleges/css_logo.jpg",
-  CCAD: "/colleges/ccad_logo.jpg",
-  SOM: "/colleges/som_logo.jpg",
-};
-
-// Inline-style fallback values (Tailwind `college-*` tokens are preferred when possible).
-export const COLLEGE_COLORS: Record<CollegeCode, string> = {
-  COS: "#3B82F6",
-  CSS: "#10B981",
-  CCAD: "#A78BFA",
-  SOM: "#F59E0B",
-};
+export const COLLEGE_LOGOS = pick("logo");
+export const COLLEGE_COLORS = pick("color");
 
 // ── V2 match shape (consumed by Hero, ScoreboardRow, Ticker) ────────────────
 export type StatusType = "live" | "upcoming" | "completed" | "final";
@@ -129,8 +109,9 @@ export function toV2Match(m: TrpcMatch): V2Match {
     sport: m.league || "Unknown",
     home: m.homeTeam,
     away: m.awayTeam,
-    homeScore: m.homeScore,
-    awayScore: m.awayScore,
+    // Scheduled matches store 0–0 (or null); only started games have a score.
+    homeScore: statusType === "upcoming" ? null : m.homeScore,
+    awayScore: statusType === "upcoming" ? null : m.awayScore,
     status: statusLabel,
     statusType,
     venue: m.venue,
@@ -155,23 +136,6 @@ export function matchToTickerItem(m: V2Match): TickerItem {
   return {
     sport: m.sport,
     match: scoreOrVs,
-    status: m.statusType === "live" ? "LIVE" : m.time || "TBD",
+    status: m.status,
   };
 }
-
-// ── News (static mock — no news router yet) ─────────────────────────────────
-export type NewsItem = {
-  id: number;
-  tag: string;
-  title: string;
-  date: string;
-  read: string;
-  img: string | null;
-};
-
-export const NEWS: NewsItem[] = [
-  { id: 1, tag: "Basketball", title: "CSS Maroons Dominate Finals Opener with Clutch Fourth Quarter Run", date: "Apr 26", read: "3 min", img: "/iskolarobaseball.jpg" },
-  { id: 2, tag: "Esports",    title: "CCAD Digital Secures MLBB Championship with Flawless Series Sweep", date: "Apr 25", read: "4 min", img: null },
-  { id: 3, tag: "Volleyball", title: "COS Scions End Three-Game Skid with Emphatic 3–0 Straight-Set Win", date: "Apr 25", read: "2 min", img: "/iskolarovolley2.jpg" },
-];
-

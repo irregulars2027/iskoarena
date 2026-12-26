@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from "react";
 import { toast } from "sonner";
+import { trpc } from "@/lib/trpc";
 import { supabase } from "@/lib/supabase/client";
 import { buildNotification } from "./helpers";
 import type { AppNotification, NotificationType } from "./types";
@@ -32,6 +33,7 @@ interface NotificationContextValue {
 const NotificationContext = createContext<NotificationContextValue | null>(null);
 
 export function NotificationProvider({ children }: { children: ReactNode }) {
+  const utils = trpc.useUtils();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   // Prepend a new notification; keep newest first, drop overflow off the end
@@ -60,6 +62,9 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       toast.info(notif.title, { description: notif.body });
     };
 
+    // Any match change refreshes scores, schedules and standings on screen.
+    const refreshMatches = () => void utils.match.invalidate();
+
     const channel = supabase
       .channel("match-notifications")
       // INSERT — a brand new match was scheduled
@@ -67,6 +72,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "matches" },
         (payload) => {
+          refreshMatches();
           void emit("new_match", payload.new as Record<string, any>);
         },
       )
@@ -76,6 +82,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         "postgres_changes",
         { event: "UPDATE", schema: "public", table: "matches" },
         (payload) => {
+          refreshMatches();
           const oldStatus = (payload.old as Record<string, any> | null)?.status;
           const newStatus = (payload.new as Record<string, any>)?.status;
           // No status field or no change → ignore (irrelevant edits like score updates)
@@ -89,13 +96,14 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
           void emit(type, payload.new as Record<string, any>);
         },
       )
+      .on("postgres_changes", { event: "DELETE", schema: "public", table: "matches" }, refreshMatches)
       .subscribe();
 
     return () => {
       // Clean unsubscribe on unmount and on React Strict Mode double-invoke
       supabase.removeChannel(channel);
     };
-  }, [addNotification]);
+  }, [addNotification, utils]);
 
   // Derived value — avoid recomputing on every consumer render
   const unreadCount = useMemo(

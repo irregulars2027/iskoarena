@@ -71,8 +71,11 @@ export const highlightRouter = router({
           slide_order:  s.order ?? i,
         })));
 
-      if (slidesErr)
+      if (slidesErr) {
+        // Don't leave a highlight without slides behind.
+        await supabase.from("highlights").delete().eq("id", hl.id);
         throw new TRPCError({ code: "BAD_REQUEST", message: slidesErr.message });
+      }
 
       return hl;
     }),
@@ -116,14 +119,16 @@ export const highlightRouter = router({
           slide_order:  0,
         });
 
-      if (slideErr)
+      if (slideErr) {
+        await supabase.from("highlights").delete().eq("id", hl.id);
         throw new TRPCError({ code: "BAD_REQUEST", message: slideErr.message });
+      }
 
       return hl;
     }),
 
   delete: adminProcedure
-    .input(z.object({ id: z.string().uuid() }))
+    .input(z.object({ id: z.guid() }))
     .mutation(async ({ input }) => {
       const { data, error } = await supabase
         .from("highlights")

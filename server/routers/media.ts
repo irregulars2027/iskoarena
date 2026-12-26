@@ -3,6 +3,16 @@ import { z } from "zod";
 import { supabaseAdmin as supabase } from "@/lib/supabase/server";
 import { TRPCError } from "@trpc/server";
 
+const MAX_FILES = 20;
+
+// What an admin can set on a post, both when creating and when editing it.
+const editableFields = {
+  title:   z.string().trim().min(1, "Title is required.").max(150),
+  caption: z.string().trim().max(5000).nullable().optional(),
+  sportId: z.string().nullable().optional(),
+  tag:     z.string().nullable().optional(),
+};
+
 export const mediaRouter = router({
   getAll: publicProcedure.query(async ({ ctx }) => {
     const { data, error } = await supabase
@@ -60,7 +70,7 @@ export const mediaRouter = router({
   // Uses supabaseAdmin (service role) so no RLS policy is needed on media_likes.
   // ctx.user is guaranteed non-null by protectedProcedure.
   toggleLike: protectedProcedure
-    .input(z.object({ mediaId: z.string().uuid() }))
+    .input(z.object({ mediaId: z.guid() }))
     .mutation(async ({ ctx, input }) => {
       const userId = ctx.user.id;
 
@@ -95,86 +105,62 @@ export const mediaRouter = router({
 
   create: adminProcedure
     .input(z.object({
-      title:    z.string().min(1),
-      type:     z.enum(["image", "video"]),
-      url:      z.string().url(),
-      fileName: z.string(),
-      sportId:  z.string().nullable().optional(),
-      matchId:  z.string().nullable().optional(),
-      tag:      z.string().nullable().optional(),
-      size:     z.string().nullable().optional(),
+      type:    z.enum(["image", "video"]),
+      files:   z.array(z.object({ url: z.string().url(), fileName: z.string().min(1) })).min(1).max(MAX_FILES),
+      size:    z.string().nullable().optional(),
+      ...editableFields,
     }))
     .mutation(async ({ input }) => {
-      const { data, error } = await supabase
-        .from("media")
-        .insert({
-          title:     input.title,
-          type:      input.type,
-          url:       input.url,
-          file_name: input.fileName,
-          sport_id:  input.sportId || null,
-          match_id:  input.matchId || null,
-          tag:       input.tag     ?? null,
-          size:      input.size    ?? null,
-        })
-        .select()
-        .single();
-
-      if (error)
-        throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
-
-      return data;
+      const [cover] = input.files;
+      const { error } = await supabase.from("media").insert({
+        title:     input.title,
+        type:      input.type,
+        url:       cover.url,
+        file_name: cover.fileName,
+        images:    input.type === "image" ? input.files : [],
+        caption:   input.caption || null,
+        sport_id:  input.sportId || null,
+        tag:       input.tag || null,
+        size:      input.size ?? null,
+      });
+      if (error) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+      return { success: true };
     }),
 
   update: adminProcedure
-    .input(z.object({
-      id:      z.string().uuid(),
-      title:   z.string().min(1).optional(),
-      sportId: z.string().nullable().optional(),
-      tag:     z.string().nullable().optional(),
-    }))
+    .input(z.object({ id: z.guid(), ...editableFields }))
     .mutation(async ({ input }) => {
-      const patch: { title?: string; tag?: string | null; sport_id?: string | null } = {};
-      if (input.title   !== undefined) patch.title    = input.title;
-      if (input.tag     !== undefined) patch.tag      = input.tag;
-      if (input.sportId !== undefined) patch.sport_id = input.sportId || null;
-
-      const { data, error } = await supabase
+      const { error } = await supabase
         .from("media")
-        .update(patch)
+        .update({
+          title:    input.title,
+          caption:  input.caption || null,
+          sport_id: input.sportId || null,
+          tag:      input.tag || null,
+        })
         .eq("id", input.id)
-        .select()
+        .select("id")
         .single();
-
-      if (error)
-        throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
-
-      return data;
+      if (error) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
+      return { success: true };
     }),
 
+  // Removes the row first: a leftover file is harmless, a post whose files are
+  // gone is not.
   delete: adminProcedure
-    .input(z.object({
-      id:       z.string().uuid(),
-      fileName: z.string(),
-    }))
+    .input(z.object({ id: z.guid() }))
     .mutation(async ({ input }) => {
-      const { error: storageError } = await supabase.storage
-        .from("media")
-        .remove([input.fileName]);
-
-      if (storageError)
-        console.warn("Storage delete warning:", storageError.message);
-
       const { data, error } = await supabase
         .from("media")
         .delete()
         .eq("id", input.id)
-        .select()
+        .select("file_name, images")
         .single();
+      if (error) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
 
-      if (error)
-        throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
-
-      return data;
+      const files = new Set([data.file_name, ...(data.images ?? []).map((img) => img.fileName)].filter(Boolean));
+      const { error: storageError } = await supabase.storage.from("media").remove([...files]);
+      if (storageError) console.warn("Storage delete warning:", storageError.message);
+      return { success: true };
     }),
 });

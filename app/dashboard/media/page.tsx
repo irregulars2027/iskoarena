@@ -1,6 +1,12 @@
-﻿"use client";
+import { Suspense } from "react";
 import MediaPage from "@/features/media/MediaPage";
+import { PageLoader } from "@/components/dashboard/PageKit";
 
-export default function MediaPageWrapper() {
-  return <MediaPage />;
+// Suspense is required because MediaPage reads the URL's search params.
+export default function Page() {
+  return (
+    <Suspense fallback={<PageLoader text="Loading media" />}>
+      <MediaPage />
+    </Suspense>
+  );
 }

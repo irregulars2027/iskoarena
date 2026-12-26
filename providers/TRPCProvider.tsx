@@ -7,7 +7,9 @@ import superjson from 'superjson';
 import { supabase } from '@/lib/supabase/client';
 
 export function TRPCProvider({ children }: { children: React.ReactNode }) {
-  const [queryClient] = useState(() => new QueryClient());
+  const [queryClient] = useState(() => new QueryClient({
+    defaultOptions: { queries: { staleTime: 30_000, retry: 1 } },
+  }));
   const [trpcClient] = useState(() =>
     trpc.createClient({
       links: [

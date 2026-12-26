@@ -1,5 +1,6 @@
 import { router, protectedProcedure } from "../trpc";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { supabaseAdmin, createAnonClient } from "@/lib/supabase/server";
+import { strongPassword } from "@/lib/password";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 
@@ -42,26 +43,29 @@ export const profileRouter = router({
     }),
 
   // ── Change password ─────────────────────────────────────────────────────
-  // Uses the admin client so the current-password check is handled client-side
-  // via supabase.auth.signInWithPassword before this mutation is ever called.
-  // The active session (validated by protectedProcedure) is proof of identity.
+  // The current password is checked here, not in the browser, so a stolen
+  // session alone cannot set a new one.
   changePassword: protectedProcedure
-    .input(
-      z.object({
-        password: z
-          .string()
-          .min(8, "Password must be at least 8 characters")
-          .max(72)
-          .refine(v => /[A-Z]/.test(v), "Password must contain at least one uppercase letter")
-          .refine(v => /[0-9]/.test(v), "Password must contain at least one number")
-          .refine(v => /[^A-Za-z0-9]/.test(v), "Password must contain at least one special character"),
-      })
-    )
+    .input(z.object({ currentPassword: z.string().min(1), password: strongPassword }))
     .mutation(async ({ ctx, input }) => {
-      const { error } = await supabaseAdmin.auth.admin.updateUserById(
-        ctx.user.id,
-        { password: input.password },
-      );
+      if (!ctx.user.email) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "This account has no email sign-in." });
+      }
+      const { error: verifyError } = await createAnonClient().auth.signInWithPassword({
+        email: ctx.user.email,
+        password: input.currentPassword,
+      });
+      if (verifyError) {
+        const wrong = verifyError.code === "invalid_credentials";
+        throw new TRPCError({
+          code: "BAD_REQUEST",
+          message: wrong ? "Current password is incorrect." : verifyError.message,
+        });
+      }
+
+      const { error } = await supabaseAdmin.auth.admin.updateUserById(ctx.user.id, {
+        password: input.password,
+      });
       if (error) throw new TRPCError({ code: "BAD_REQUEST", message: error.message });
       return { success: true };
     }),

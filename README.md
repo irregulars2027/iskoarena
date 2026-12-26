@@ -28,7 +28,7 @@ The platform serves two audiences in parallel:
 | **Public visitors** | Landing page with live scores, standings, college rivalry, player spotlight, and media gallery |
 | **Admins** | Broadcast-quality dashboard — live match management, score updates, player rosters, media uploads, featured-player curation, leaderboard |
 
-The design language is intentionally **broadcast-studio dark** — Bebas Neue headlines, JetBrains Mono data labels, cinematic sport photos, and a deep `#050505` background — to give a sports-television aesthetic that stands apart from typical admin dashboards.
+The design language is intentionally **broadcast-studio dark** — Bebas Neue headlines, JetBrains Mono data labels, cinematic sport photos, and a deep `#060606` background — to give a sports-television aesthetic that stands apart from typical admin dashboards.
 
 ---
 
@@ -60,19 +60,19 @@ The design language is intentionally **broadcast-studio dark** — Bebas Neue he
 - Cinematic podium layout with 1st/2nd/3rd tier blocks and medal badges
 - **Points model:** 20 / 15 / 10 / 5 per placement, aggregated across every sport+category event
 - Game-by-game standings derived from completed match results — no manual data entry
-- Horizontal draggable match-card carousel (Embla) — all sports, not just Basketball/Volleyball
-- Four insight cards (Top Margin, Most Golds, Sweep Watch, Biggest Upset) computed from live data
+- Per-event placings for every sport and category, with search
+- Four season notes (lead, most first places, best unbeaten run, events with results) computed from live data
 
 ### 👥 Teams & Players
 - College directory with editorial card design per college
-- Per-sport player rosters with photo upload to Supabase Storage
+- Per-sport player rosters with CSV import and photo upload to Supabase Storage
 - Player profile page — editable name/position/jersey/photo, team-level match history
 - Player directory (`/dashboard/players`) with real-time search + filter by college/sport
 
 ### 📸 Media Gallery
 - Photo and video upload (Supabase Storage)
-- Like/comment system with Realtime sync
-- Album collections and highlight reels
+- Likes, and comments with Realtime sync
+- Multi-photo albums, reels and story highlights per college
 - Media items surface as "news" cards on the public landing page
 
 ### 🌐 Public Landing Page
@@ -97,7 +97,7 @@ The design language is intentionally **broadcast-studio dark** — Bebas Neue he
 | **Deployment** | Vercel | Auto-deploy from `main`, preview URLs per PR, CDN-served static assets |
 | **CI** | GitHub Actions | Build + lint check on every push and PR |
 | **Fonts** | Bebas Neue, JetBrains Mono, DM Sans | Broadcast-inspired typography hierarchy |
-| **Animations** | Framer Motion + Embla Carousel | Entrance animations, draggable match-card carousels |
+| **Animations** | Framer Motion + CSS | Entrance animations and tickers |
 
 ---
 
@@ -218,7 +218,7 @@ Intramurals have both gendered divisions (Basketball Men vs Women) and format va
 
 ### Prerequisites
 
-- Node.js 20+
+- Node.js 22+ (required by supabase-js)
 - A Supabase project ([create one free](https://supabase.com))
 
 ### 1. Clone and install
@@ -279,14 +279,17 @@ CREATE TABLE featured_players (
 );
 
 -- 5. Player photo storage policy
-CREATE POLICY "Authenticated users can upload player photos"
+CREATE POLICY "Admins can upload player photos"
 ON storage.objects FOR INSERT TO authenticated
-WITH CHECK (bucket_id = 'avatars' AND name LIKE 'players/%');
+WITH CHECK (bucket_id = 'avatars' AND name LIKE 'players/%'
+  AND EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
 
-CREATE POLICY "Authenticated users can update player photos"
+CREATE POLICY "Admins can update player photos"
 ON storage.objects FOR UPDATE TO authenticated
-USING (bucket_id = 'avatars' AND name LIKE 'players/%')
-WITH CHECK (bucket_id = 'avatars' AND name LIKE 'players/%');
+USING (bucket_id = 'avatars' AND name LIKE 'players/%'
+  AND EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'))
+WITH CHECK (bucket_id = 'avatars' AND name LIKE 'players/%'
+  AND EXISTS (SELECT 1 FROM public.profiles WHERE id = auth.uid() AND role = 'admin'));
 ```
 
 > The core tables (matches, teams, sports, venues, players, profiles, media) are assumed to already exist. Reach out to the team for the full seed migration.
@@ -318,6 +321,17 @@ WHERE id = (SELECT id FROM auth.users WHERE email = 'your@email.com');
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | ✅ | Public anon key (safe to expose) |
 | `SUPABASE_SERVICE_ROLE_KEY` | ✅ | Service role key — **server-side only**, never expose client-side |
 
+Set all three in Vercel (Project Settings → Environment Variables) for Production and Preview, and set the Node.js version to 22.x.
+
+### Supabase settings to check before going live
+
+- **Auth → URL Configuration:** set the Site URL to the production domain and add `https://<your-domain>/auth/confirm` to the redirect URLs.
+- **Auth → Email Templates:** "Confirm signup" links to `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=signup`, and "Change email address" to the same path with `type=email_change`.
+- **Auth → SMTP:** use your own SMTP provider. Supabase's built-in sender is heavily rate limited.
+- **RLS on `profiles`:** a user may update their own row but not its `role` column.
+- **RLS on `media_comments`:** signed-in users insert and delete their own rows; admins can delete any.
+- **Storage:** only admins may write to `media` and `avatars/players/`. Users may write to `avatars/<their user id>/`.
+
 ---
 
 ## CI/CD Pipeline
@@ -329,6 +343,7 @@ Push to main / Open PR
   GitHub Actions
   ├── npm ci (install)
   ├── npm run lint (ESLint)
+  ├── npm run typecheck (TypeScript)
   └── npm run build (Next.js compile check)
         │
         ▼ (on push to main only)
@@ -349,7 +364,7 @@ iskoarena/
 │   └── page.tsx              # Public landing page
 ├── components/
 │   ├── dashboard/            # Dashboard-specific atoms & widgets
-│   ├── layout/               # Sidebar, TopBar
+│   ├── layout/               # Theme provider
 │   └── ui/                   # shadcn/ui primitives
 ├── features/
 │   ├── auth/                 # Login & signup modals
@@ -360,11 +375,14 @@ iskoarena/
 │   ├── profile/              # User profile page
 │   └── teams/                # College cards, rosters, player profiles
 ├── lib/
+│   ├── colleges.ts           # College names, colours, logos and photos
 │   ├── constants.ts          # CATEGORIES_BY_SPORT, COLLEGE_ORGS
 │   ├── format-match-date.ts  # Client-side locale-aware date helpers
 │   ├── sport-photos.ts       # Deterministic sport photo selector
+│   ├── standings.ts          # Season points, shared by leaderboard and landing page
 │   └── supabase/             # Client, server, and admin Supabase instances
-├── providers/                # RoleProvider, TRPCProvider, NotificationProvider
+├── providers/                # RoleProvider, TRPCProvider
+├── proxy.ts                  # Session refresh and /dashboard gate
 ├── public/
 │   ├── colleges/             # College logo images
 │   └── sport/                # 102 action photos across 15 sport folders

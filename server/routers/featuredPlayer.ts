@@ -123,7 +123,7 @@ export const featuredPlayerRouter = router({
   set: adminProcedure
     .input(
       z.object({
-        playerId: z.string().uuid(),
+        playerId: z.guid(),
         // Label is required so the badge has something to render; default
         // applies when admin leaves the field empty.
         label: z.string().trim().min(1).max(60).default("TOP PERFORMER"),

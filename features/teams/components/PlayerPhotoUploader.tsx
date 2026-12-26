@@ -1,159 +1,72 @@
 "use client";
 
-// Reusable player photo uploader — used by both the Add Player form in
-// CollegeProfilePage and the edit mode in PlayerProfilePage.
-//
-// Uploads immediately on file selection (same pattern as ProfilePage's
-// AvatarUploader). If the user cancels after selecting, a small orphaned
-// file may remain in storage but that's acceptable for player photos.
-//
-// Storage: `avatars` bucket (already public, set up in CLAUDE.md)
-// Path:    `players/{timestamp}.{ext}` — unique per upload, no conflict
-// Limits:  5 MB max, image/* only
+// Uploads to the public `avatars` bucket as soon as a file is picked. Needs a
+// storage policy that lets admins write under players/.
 
-import React, { useRef, useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { Camera, Loader2 } from "lucide-react";
-import { supabase } from "@/lib/supabase/client";
 import { toast } from "sonner";
+import { supabase } from "@/lib/supabase/client";
+import { readableError } from "@/lib/password";
+import { RemoteImage, initials } from "@/components/dashboard/RemoteImage";
+import { btn } from "@/components/dashboard/PageKit";
 
 const BUCKET = "avatars";
 
-interface PlayerPhotoUploaderProps {
-  /** Current photo URL (null = show initials). */
+export function PlayerPhotoUploader({ currentUrl, playerName, accentColor, onUploaded }: {
   currentUrl: string | null;
-  /** Displayed as initials when no photo is set. */
   playerName: string;
-  /** Brand accent colour for the initials background + ring. */
   accentColor: string;
-  /** Called with the new public URL once the upload succeeds. */
-  onUploaded: (url: string) => void;
-  /** Width/height of the square thumbnail. Defaults to 80. */
-  size?: number;
-}
+  onUploaded: (url: string | null) => void;
+}) {
+  const [uploading, setUploading] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
-export function PlayerPhotoUploader({
-  currentUrl,
-  playerName,
-  accentColor,
-  onUploaded,
-  size = 80,
-}: PlayerPhotoUploaderProps) {
-  const [isUploading, setIsUploading] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const initials = playerName
-    .split(" ")
-    .map((w) => w[0] ?? "")
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = ""; // lets the same file be picked again
     if (!file) return;
+    if (!file.type.startsWith("image/")) return void toast.error("Pick an image file.");
+    if (file.size > 5 * 1024 * 1024) return void toast.error("Photo must be under 5 MB.");
 
-    if (file.size > 5 * 1024 * 1024) {
-      toast.error("Photo must be under 5 MB");
-      return;
-    }
-    if (!file.type.startsWith("image/")) {
-      toast.error("Please select an image file");
-      return;
-    }
-
-    setIsUploading(true);
+    setUploading(true);
     try {
-      // Unique path per upload prevents collisions and keeps old photos
-      // (useful if admin ever wants to revert).
-      const ext  = file.name.split(".").pop() ?? "jpg";
-      const path = `players/${Date.now()}.${ext}`;
-
-      const { error: upErr } = await supabase.storage
-        .from(BUCKET)
-        .upload(path, file, { upsert: false, contentType: file.type });
-
-      if (upErr) throw upErr;
-
-      const { data: { publicUrl } } = supabase.storage
-        .from(BUCKET)
-        .getPublicUrl(path);
-
-      // Bust browser cache by appending a timestamp so the new photo
-      // shows immediately even if the same CDN URL was cached before.
-      onUploaded(`${publicUrl}?t=${Date.now()}`);
-      toast.success("Photo uploaded");
-    } catch (err: any) {
-      toast.error(err.message ?? "Upload failed");
+      const ext = file.name.split(".").pop() ?? "jpg";
+      const path = `players/${crypto.randomUUID()}.${ext}`;
+      const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type });
+      if (error) throw error;
+      onUploaded(supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+    } catch (error) {
+      toast.error(`Upload failed: ${readableError(error)}`);
     } finally {
-      setIsUploading(false);
-      // Allow re-selecting the same file if needed
-      e.target.value = "";
+      setUploading(false);
     }
   };
 
   return (
-    <div
-      className="relative group cursor-pointer flex-shrink-0 overflow-hidden rounded-xl"
-      style={{ width: size, height: size }}
-      role="button"
-      tabIndex={0}
-      aria-label="Upload player photo"
-      onClick={() => !isUploading && fileRef.current?.click()}
-      onKeyDown={(e) => {
-        if ((e.key === "Enter" || e.key === " ") && !isUploading) {
-          e.preventDefault();
-          fileRef.current?.click();
-        }
-      }}
-    >
-      {/* Current photo or initials background */}
-      {currentUrl ? (
-        <img
+    <div className="flex items-center gap-4">
+      <div className="relative flex size-20 shrink-0 items-center justify-center overflow-hidden rounded-[3px] border border-white/10 bg-black">
+        <RemoteImage
           src={currentUrl}
-          alt={playerName}
-          className="w-full h-full object-cover"
+          alt=""
+          className="size-full object-cover"
+          fallback={<span className="font-bebas text-3xl italic" style={{ color: accentColor }}>{initials(playerName) || "?"}</span>}
         />
-      ) : (
-        <div
-          className="w-full h-full flex items-center justify-center font-bebas text-2xl"
-          style={{ background: `${accentColor}22`, color: accentColor }}
-        >
-          {initials}
-        </div>
-      )}
-
-      {/* Hover / uploading overlay */}
-      <div
-        className="absolute inset-0 flex flex-col items-center justify-center gap-1 transition-opacity"
-        style={{
-          background: "rgba(0,0,0,0.65)",
-          opacity: isUploading ? 1 : undefined,
-        }}
-        // Show on hover via CSS; always visible while uploading
-        // We achieve this with the group-hover Tailwind utility below
-      >
-        <div className="opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center gap-1">
-          {isUploading ? (
-            <Loader2 size={16} className="animate-spin text-white" />
-          ) : (
-            <>
-              <Camera size={16} className="text-white" />
-              <span className="text-[8px] font-black uppercase tracking-widest text-white">
-                {currentUrl ? "Change" : "Upload"}
-              </span>
-            </>
-          )}
-        </div>
+        {uploading && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/70">
+            <Loader2 className="size-5 animate-spin text-white" />
+          </div>
+        )}
       </div>
-
-      {/* Hidden file input */}
-      <input
-        ref={fileRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={handleFile}
-      />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={uploading} onClick={() => input.current?.click()} className={btn.ghost}>
+          <Camera className="size-4" /> {currentUrl ? "Change photo" : "Upload photo"}
+        </button>
+        {currentUrl && (
+          <button type="button" disabled={uploading} onClick={() => onUploaded(null)} className={btn.ghost}>Remove</button>
+        )}
+      </div>
+      <input ref={input} type="file" accept="image/*" aria-label="Player photo" className="hidden" onChange={handleFile} />
     </div>
   );
 }

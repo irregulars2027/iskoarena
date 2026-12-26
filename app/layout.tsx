@@ -1,6 +1,8 @@
-﻿import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, JetBrains_Mono, Bebas_Neue } from "next/font/google";
 import { ThemeProvider } from "@/components/layout/ThemeProvider";
+import { Toaster } from "@/components/ui/sonner";
 import { TRPCProvider } from "@/providers/TRPCProvider";
 import './globals.css';
 
@@ -28,12 +30,11 @@ export const metadata: Metadata = {
     description: "UP Cebu intramural sports — live matches, leaderboards, and team pages.",
     url: "https://iskoarena-upc.vercel.app",
     siteName: "IskoArena",
-    // Preview card image — swap to a dedicated 1200x630 OG asset later if /app_screenshot.png looks off.
     images: [
       {
         url: "/app_screenshot.png",
-        width: 1200,
-        height: 630,
+        width: 2880,
+        height: 1636,
         alt: "IskoArena — UP Cebu intramural sports dashboard",
       },
     ],
@@ -48,6 +49,8 @@ export const metadata: Metadata = {
     images: ["/app_screenshot.png"],
   },
 };
+
+export const viewport: Viewport = { themeColor: "#060606", colorScheme: "dark" };
 
 // Body / UI text — DM Sans
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-sans" });
@@ -67,28 +70,16 @@ const bebasNeue = Bebas_Neue({
   variable: "--font-bebas",
 });
 
-interface RootLayoutProps {
-  children: React.ReactNode;
-}
-
-export default function RootLayout({ children }: RootLayoutProps) {
-  // Font CSS variables exposed to Tailwind via tailwind.config.ts → fontFamily.bebas / mono / sans
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${dmSans.variable} ${jetbrainsMono.variable} ${bebasNeue.variable}`} suppressHydrationWarning>
       <body>
-	 {/* IskoArena is designed dark-first (dashboard, login modal, embedded sections all hardcode dark colors).
-	     forcedTheme="dark" locks the app to dark mode so OS/system preference can't flip it to light, which
-	     would render the hero text unreadable against the dark background photo. */}
-	 <ThemeProvider
-            attribute="class"
-            defaultTheme="dark"
-            forcedTheme="dark"
-            disableTransitionOnChange
-          >
-	  <TRPCProvider>
-	   {children}
-	  </TRPCProvider> 
-	 </ThemeProvider>
+        {/* The design is dark only, so the OS preference must not switch it to light. */}
+        <ThemeProvider attribute="class" defaultTheme="dark" forcedTheme="dark" disableTransitionOnChange>
+          {/* Before the page, so it is listening when a page shows a toast on load. */}
+          <Toaster />
+          <TRPCProvider>{children}</TRPCProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

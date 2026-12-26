@@ -36,13 +36,13 @@ export function NotificationBell({ className }: Props) {
         onClick={handleToggle}
         aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
         aria-expanded={open}
-        className={className ?? "relative h-auto w-auto p-0 hover:bg-transparent text-zinc-400 hover:text-white transition-colors"}
+        className={className ?? "relative flex size-8 items-center justify-center hover:bg-transparent text-white/65 hover:text-white transition-colors"}
         style={{ color: "hsl(var(--topbar-text))" }}
       >
         <Bell className="size-4" />
         {unreadCount > 0 && (
           // Pill badge in upper-right of the bell — clamped to "9+" so it never overflows
-          <span className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#A91D3A] text-[9px] font-bold text-white leading-none flex items-center justify-center">
+          <span className="absolute top-0 right-0 min-w-[14px] h-[14px] px-1 rounded-full bg-ia-accent text-[9px] font-bold text-white leading-none flex items-center justify-center">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}

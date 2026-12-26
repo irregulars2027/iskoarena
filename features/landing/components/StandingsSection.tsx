@@ -1,203 +1,72 @@
 "use client";
 
-// Standings — two-column section. Sport tabs on the left (active = maroon
-// pill), table on the right showing W-L-PCT-GB per college. Top row is gold-
-// highlighted as the leader.
-//
-// Data is LIVE — aggregated from completed matches via trpc.match.getStandings.
-// Each tab calls getStandings without a category filter, so Men + Women records
-// are combined (a deliberate choice for the public landing page overview).
-// The full category-split view lives on the Leaderboards page.
-
-import React, { useState } from "react";
-import Image from "next/image";
+import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { trpc } from "@/lib/trpc";
-import { COLLEGE_LOGOS } from "./data";
-import SectionLabel from "./SectionLabel";
-import type { CollegeCode } from "./data";
+import { COLLEGE_IDENTITY, toCollegeCode } from "@/lib/colleges";
+import { CollegeBadge } from "@/components/dashboard/DashboardPrimitives";
+import { btn, panel } from "@/components/dashboard/styles";
+import { cn } from "@/lib/utils";
+import { Section, SectionHeading } from "./Section";
 
-// Sport tab definitions. sportNames drives the trpc.match.getStandings call;
-// aggregates across categories (no category filter = Men + Women combined).
-// Sport names MUST match sports.name in the DB exactly.
-const TABS = [
-  { label: "Basketball", sportNames: ["Basketball"] },
-  { label: "Volleyball",  sportNames: ["Volleyball"] },
-  { label: "MLBB",        sportNames: ["MLBB"] },
-  { label: "Chess",       sportNames: ["Chess"] },
-] as const;
-
-type TabLabel = (typeof TABS)[number]["label"];
-
-// Individual standings row — rendered in the table card.
-function StandingsRow({
-  row,
-  rank,
-  isLast,
-}: {
-  row: { code: string; w: number; l: number; pct: string; gb: string };
-  rank: number;
-  isLast: boolean;
-}) {
-  const isLeader = rank === 0;
-  const code = row.code as CollegeCode;
-
-  return (
-    <div
-      className={`grid grid-cols-[2.4fr_1fr_1fr_1fr_1fr] items-center px-6 py-4 ${
-        !isLast ? "border-b border-white/[0.05]" : ""
-      } ${isLeader ? "bg-ia-maroon/[0.07]" : ""}`}
-    >
-      {/* College cell — rank, logo, code, optional LEAD pill */}
-      <div className="flex items-center gap-3.5">
-        <span className="w-[18px] font-mono text-[11px] text-white/30">
-          #{rank + 1}
-        </span>
-        <div
-          className={`relative h-[34px] w-[34px] overflow-hidden rounded-lg bg-white ${
-            isLeader ? "border-2 border-ia-gold" : "border border-white/10"
-          }`}
-        >
-          <Image
-            src={COLLEGE_LOGOS[code] ?? "/colleges/cos_logo.jpg"}
-            alt={code}
-            fill
-            sizes="34px"
-            className="object-cover"
-          />
-        </div>
-        <div>
-          <div className="text-sm font-bold text-[#f0f0f0]">{code}</div>
-          {isLeader && (
-            <span className="text-[9px] font-extrabold tracking-[1.5px] text-ia-gold">
-              ★ LEAD
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Stat cells */}
-      {[row.w, row.l, row.pct, row.gb].map((v, j) => (
-        <span
-          key={j}
-          className={`text-center font-mono text-sm tabular-nums ${
-            j === 0 ? "font-bold text-[#f0f0f0]" : "font-normal text-white/55"
-          }`}
-        >
-          {v}
-        </span>
-      ))}
-    </div>
-  );
-}
+// Must match sports.name in the database. Men's and women's records are combined
+// here; the leaderboard page splits them.
+const SPORTS = ["Basketball", "Volleyball", "MLBB", "Chess"];
+const COLUMNS = "grid grid-cols-[minmax(0,2.2fr)_repeat(4,minmax(0,1fr))] items-center px-4 sm:px-6";
 
 export default function StandingsSection() {
-  const [activeTab, setActiveTab] = useState<TabLabel>("Basketball");
-
-  const currentTab = TABS.find((t) => t.label === activeTab)!;
-
-  const { data: rows, isLoading } = trpc.match.getStandings.useQuery({
-    sportNames: currentTab.sportNames as unknown as string[],
-  });
-
-  const hasAnyGames = (rows ?? []).some((r) => r.w + r.l > 0);
+  const [sport, setSport] = useState(SPORTS[0]);
+  const { data: rows, isLoading, isError } = trpc.match.getStandings.useQuery({ sportNames: [sport] });
+  const played = rows?.some((r) => r.w + r.l > 0);
 
   return (
-    <section
-      id="standings"
-      className="border-y border-white/[0.05] bg-ia-bg-alt px-6 py-28"
-    >
-      <div className="mx-auto max-w-[1280px]">
-        <div className="grid items-start gap-10 md:grid-cols-[1fr_1.2fr] md:gap-16">
-          {/* Left: section heading + sport tab list */}
-          <div>
-            <SectionLabel>Standings</SectionLabel>
-            <h2 className="mb-6 font-bebas text-[clamp(44px,5.5vw,80px)] leading-[0.95] tracking-[1px] text-[#f0f0f0]">
-              College
-              <br />
-              Rankings
-            </h2>
-            <p className="mb-8 max-w-[380px] text-sm leading-[1.7] text-white/45">
-              Switch between sports to see how COS, CSS, CCAD, and SOM stack up in each discipline.
-            </p>
-
-            {/* Sport tabs */}
-            <div className="flex flex-col gap-2">
-              {TABS.map(({ label }) => {
-                const isActive = activeTab === label;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => setActiveTab(label)}
-                    className={`flex items-center gap-2.5 rounded-[10px] border px-4 py-3.5 text-left text-sm transition-all ${
-                      isActive
-                        ? "border-ia-maroon bg-ia-maroon/[0.16] font-semibold text-[#f0f0f0]"
-                        : "border-white/[0.07] bg-transparent text-white/40 hover:border-white/15 hover:text-white/70"
-                    }`}
-                  >
-                    {isActive && <span className="h-[18px] w-1 rounded bg-ia-maroon" />}
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Right: standings table card */}
-          <div className="overflow-hidden rounded-[18px] border border-white/[0.07] bg-ia-card">
-            {/* Table header */}
-            <div className="flex items-center justify-between border-b border-white/[0.07] px-6 py-5">
-              <span className="font-bebas text-lg tracking-[2px] text-[#f0f0f0]">
-                {activeTab.toUpperCase()}
-              </span>
-              <span className="text-[10px] font-bold tracking-[2px] text-ia-gold">
-                SEASON 2026
-              </span>
-            </div>
-
-            {isLoading ? (
-              // Loading skeleton — matches the height of 4 data rows
-              <div className="flex items-center justify-center py-20">
-                <Loader2 size={18} className="animate-spin text-white/25" />
-              </div>
-            ) : !hasAnyGames ? (
-              // Empty state — no completed matches for this sport yet
-              <div className="flex items-center justify-center py-20">
-                <p className="text-[11px] text-white/30 uppercase tracking-[0.18em]">
-                  No completed matches yet
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Column headers */}
-                <div className="grid grid-cols-[2.4fr_1fr_1fr_1fr_1fr] border-b border-white/[0.07] px-6 py-3">
-                  {["COLLEGE", "W", "L", "PCT", "GB"].map((h, i) => (
-                    <span
-                      key={h}
-                      className={`text-[10px] font-bold tracking-[2px] text-white/30 ${
-                        i === 0 ? "text-left" : "text-center"
-                      }`}
-                    >
-                      {h}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Data rows — server returns 4 rows sorted by win pct */}
-                {(rows ?? []).map((row, i, arr) => (
-                  <StandingsRow
-                    key={row.code}
-                    row={row}
-                    rank={i}
-                    isLast={i === arr.length - 1}
-                  />
-                ))}
-              </>
-            )}
-          </div>
+    <Section id="standings" alt className="grid items-start gap-8 lg:grid-cols-[1fr_1.3fr] lg:gap-16">
+      <div>
+        <SectionHeading className="!mb-7" eyebrow="Standings" title="College" accent="Rankings" description="See how COS, CSS, CCAD and SOM stack up in each sport." />
+        <div role="group" aria-label="Sport" className="grid grid-cols-2 gap-2 lg:grid-cols-1">
+          {SPORTS.map((name) => (
+            <button key={name} type="button" aria-pressed={sport === name} onClick={() => setSport(name)} className={cn(sport === name ? btn.primary : btn.ghost, "h-11 justify-start text-base")}>
+              {name}
+            </button>
+          ))}
         </div>
       </div>
-    </section>
+
+      <div className={cn(panel, "overflow-hidden")}>
+        <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-4 sm:px-6">
+          <h3 className="font-bebas text-xl italic tracking-[0.05em]">{sport}</h3>
+          <span className="font-mono text-[10px] font-bold tracking-[0.16em] text-ia-gold">SEASON 2026</span>
+        </div>
+        {isLoading ? (
+          <Loader2 className="mx-auto my-20 size-5 animate-spin text-white/40" />
+        ) : !played ? (
+          <p className="px-6 py-20 text-center text-sm text-white/55">{isError ? "Standings couldn't be loaded." : "No completed matches yet."}</p>
+        ) : (
+          <div role="table" aria-label={`${sport} standings`}>
+            <div role="row" className={cn(COLUMNS, "border-b border-white/[0.07] py-3 font-mono text-[10px] font-bold tracking-[0.14em] text-white/55")}>
+              {["COLLEGE", "W", "L", "PCT", "GB"].map((h, i) => <span key={h} role="columnheader" className={i ? "text-center" : ""}>{h}</span>)}
+            </div>
+            {rows!.map((row, i) => {
+              const code = toCollegeCode(row.code);
+              return (
+                <div key={row.code} role="row" className={cn(COLUMNS, "border-b border-white/[0.05] py-4 last:border-b-0", i === 0 && "bg-ia-gold/[0.06]")}>
+                  <div role="cell" className="flex min-w-0 items-center gap-3">
+                    <span className={cn("w-4 font-mono text-xs", i === 0 ? "text-ia-gold" : "text-white/50")}>{i + 1}</span>
+                    <CollegeBadge code={code} size={32} />
+                    <span className="min-w-0">
+                      <span className="block font-bebas text-lg leading-none tracking-[0.05em]" style={{ color: code ? COLLEGE_IDENTITY[code].color : undefined }}>{row.code}</span>
+                      <span className="hidden truncate text-xs text-white/55 sm:block">{code && COLLEGE_IDENTITY[code].mascot}</span>
+                    </span>
+                  </div>
+                  {[row.w, row.l, row.pct, row.gb].map((value, j) => (
+                    <span key={j} role="cell" className={cn("text-center font-mono text-sm tabular-nums", j === 0 ? "font-bold text-white" : "text-white/70")}>{value}</span>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </Section>
   );
 }

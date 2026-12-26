@@ -1,158 +1,106 @@
 "use client";
-import React, { useState, useRef } from "react";
-import { Match } from "@/types";
-import { MapPin, Edit3, Trash2, Clock, Flag } from "lucide-react";
-import { DeleteMatchModal } from "./DeleteMatchModal";
-import { EditMatchModal } from "./EditMatchModal";
-import { formatMatchDate } from "@/lib/format-match-date";
+
+import Image from "next/image";
+import { Clock, Flag, MapPin, Pencil, Trash2 } from "lucide-react";
+import type { Match } from "@/types";
+import { formatMatchDate, formatMatchTime } from "@/lib/format-match-date";
 import { pickSportPhoto } from "@/lib/sport-photos";
+import { toCollegeCode } from "@/lib/colleges";
+import { CollegeBadge } from "@/components/dashboard/DashboardPrimitives";
+import { btn, panel } from "@/components/dashboard/PageKit";
+import { cn } from "@/lib/utils";
+import { MatchStatusPill } from "./MatchStatusPill";
 
-interface MatchCardProps {
+export function MatchCard({
+  match,
+  onOpenDetails,
+  onEdit,
+  onFinalize,
+  onDelete,
+}: {
   match: Match;
-  // Optional so the card can also render in read-only contexts (e.g. LiveCarousel).
-  onOpenDetails?: () => void;
-  onFinalize?: () => void;
-  // When provided, the parent owns the edit/delete modals (see Box.tsx).
-  // When omitted, MatchCard falls back to its built-in dialogs.
+  onOpenDetails: () => void;
+  /** Admin actions; the buttons only show when these are passed. */
   onEdit?: () => void;
+  onFinalize?: () => void;
   onDelete?: () => void;
-}
+}) {
+  const started = match.statusType !== "upcoming";
+  const home = match.homeScore ?? 0;
+  const away = match.awayScore ?? 0;
+  const photo = pickSportPhoto(match.league, match.id) ?? "/iskolarovolley.jpg";
+  const title = `${match.homeTeam} vs ${match.awayTeam}`;
 
-export const MatchCard = ({ match, onOpenDetails, onFinalize, onEdit, onDelete }: MatchCardProps) => {
-  const isLive = match.statusType?.toLowerCase() === "live";
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const suppressNextClick = useRef(false);
-
-  // Use the real sport photo for this match (deterministic by match ID).
-  // Falls back to the first volleyball shot if no sport folder exists yet.
-  const cardImage =
-    pickSportPhoto(match.league, match.id) ?? "/sport/volleyball/IMG_5987.JPG";
-
-  const handleEditOpenChange = (open: boolean) => {
-    if (!open) {
-      suppressNextClick.current = true;
-      setTimeout(() => {
-        suppressNextClick.current = false;
-      }, 300);
-    }
-    setEditDialogOpen(open);
-  };
-
-  const handleDeleteOpenChange = (open: boolean) => {
-    if (!open) {
-      suppressNextClick.current = true;
-      setTimeout(() => {
-        suppressNextClick.current = false;
-      }, 300);
-    }
-    setDeleteDialogOpen(open);
-  };
-
-  const handleCardClick = () => {
-    if (suppressNextClick.current) {
-      return;
-    }
-    onOpenDetails?.();
-  };
+  const teams = [
+    { name: match.homeTeam, org: match.homeTeamOrg, score: home, lost: home < away },
+    { name: match.awayTeam, org: match.awayTeamOrg, score: away, lost: away < home },
+  ];
 
   return (
-    <div
-      className="group relative h-[350px] sm:h-[420px] lg:h-[480px] w-full bg-[#050505] rounded-sm overflow-hidden border border-white/5 transition-all duration-500 hover:border-[#C5A059]/40 hover:shadow-2xl hover:shadow-[#A91D3A]/10 cursor-pointer"
-      onClick={handleCardClick}
-    >
-      <div className="absolute inset-0 z-0">
-        <img
-          src={cardImage}
-          alt="Match Poster"
-          className="h-full w-full object-cover transition-all duration-1000 grayscale-[0.5] brightness-[0.5] contrast-[1.1] group-hover:scale-105 group-hover:grayscale-0 group-hover:brightness-[0.7]"
+    <article className={cn(panel, "group relative flex flex-col overflow-hidden transition-colors hover:border-white/25", match.statusType === "live" && "border-ia-accent/60")}>
+      <div className="relative h-36 overflow-hidden bg-black">
+        <Image
+          src={photo}
+          alt=""
+          fill
+          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
+          className="object-cover brightness-75 transition-transform duration-700 group-hover:scale-105 motion-reduce:transition-none"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#050505] via-[#050505]/20 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-transparent opacity-60" />
+        <div className="absolute inset-0 bg-gradient-to-t from-ia-card-elev to-transparent" aria-hidden="true" />
+        <div className="absolute right-3 top-3"><MatchStatusPill status={match.statusType} /></div>
+        <div className="absolute bottom-2 left-4 right-4 truncate font-bebas text-xl italic tracking-[0.04em] text-ia-gold">
+          {match.league}
+          {match.category && <span className="text-white/70"> · {match.category}</span>}
+        </div>
       </div>
 
-
-      <div className="relative z-10 h-full p-6 flex flex-col justify-between pointer-events-none">
-        <div className="flex justify-between items-start pointer-events-auto">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#C5A059]" />
-              <span className="text-[10px] font-black uppercase tracking-[0.3em] text-zinc-100">{match.league}</span>
-            </div>
-            <div className="flex items-center gap-1.5 text-zinc-400 pl-3">
-              <MapPin className="w-2.5 h-2.5" />
-              <span className="text-[9px] font-bold uppercase tracking-widest">{match.venue}</span>
-            </div>
+      <div className="flex flex-1 flex-col gap-3 px-4 pb-4 pt-3">
+        {teams.map((team, i) => (
+          <div key={i} className="flex items-center gap-3">
+            <CollegeBadge code={toCollegeCode(team.org)} size={28} />
+            <span className={cn("min-w-0 flex-1 truncate font-bebas text-xl leading-none tracking-[0.03em]", started && team.lost ? "text-white/50" : "text-white")}>
+              {team.name}
+            </span>
+            <span className={cn("font-mono text-xl font-bold tabular-nums", !started ? "text-white/30" : team.lost ? "text-white/50" : "text-white")}>
+              {started ? team.score : "–"}
+            </span>
           </div>
-          <div className={`px-2 py-0.5 rounded-[2px] text-[8px] font-black tracking-[0.2em] border ${
-            isLive
-              ? "bg-[#A91D3A] border-[#A91D3A] text-white shadow-[0_0_15px_rgba(169,29,58,0.4)]"
-              : match.statusType === "upcoming"
-              ? "bg-green-500/20 border-green-500/60 text-green-400"
-              : "bg-black/40 backdrop-blur-md border-white/10 text-zinc-400"
-          }`}>
-            {match.statusType === "live"
-              ? "LIVE"
-              : match.statusType === "upcoming"
-              ? "UPCOMING"
-              : "COMPLETED"}
-          </div>
-        </div>
+        ))}
 
-        <div className="space-y-5">
-          <div className="flex items-end justify-between">
-            <h3 className="text-2xl font-black uppercase italic tracking-tighter text-white leading-tight">
-              {match.homeTeam} <br />
-              <span className="text-zinc-500 not-italic font-light text-lg">vs</span> <br />
-              {match.awayTeam}
-            </h3>
-
-            {/* Action buttons — reveal on hover, staggered top-to-bottom */}
-            <div className="flex flex-col items-end gap-2 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
-              <button
-                onClick={() => (onEdit ? onEdit() : setEditDialogOpen(true))}
-                className="p-2.5 bg-black/60 backdrop-blur-md rounded-full border border-white/10 text-white hover:bg-[#C5A059] hover:text-black transition-all opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 duration-300"
-              >
-                <Edit3 className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => (onDelete ? onDelete() : setDeleteDialogOpen(true))}
-                className="p-2.5 bg-black/60 backdrop-blur-md rounded-full border border-white/10 text-white hover:bg-[#A91D3A] transition-all opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 duration-300 delay-75"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-              {isLive && onFinalize && (
-                <button
-                  onClick={(e) => { e.stopPropagation(); onFinalize(); }}
-                  className="p-2.5 bg-[#C5A059]/20 backdrop-blur-md rounded-full border border-[#C5A059] hover:bg-[#C5A059] transition-all opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 duration-300 delay-150"
-                  title="Finalize Match"
-                >
-                  <Flag className="w-4 h-4 text-white" />
-                </button>
-              )}
-            </div>
+        <div className="mt-auto space-y-1.5 border-t border-white/[0.07] pt-3 text-xs text-white/60">
+          <div className="flex items-center gap-2">
+            <Clock className="size-3.5 shrink-0 text-white/40" />
+            {formatMatchDate(match.rawDate)} · {formatMatchTime(match.rawDate)}
           </div>
-          <div className="pt-4 border-t border-white/10 flex items-end justify-between">
-            <div className="flex items-baseline gap-3">
-              <span className="text-4xl font-black tabular-nums text-white">{match.homeScore ?? 0}</span>
-              <span className="text-xl font-thin text-zinc-700">-</span>
-              <span className="text-4xl font-black tabular-nums text-white">{match.awayScore ?? 0}</span>
-            </div>
-            <div className="flex flex-col items-end gap-1">
-              <div className="flex items-center gap-1.5 text-zinc-500">
-                <Clock className="w-2.5 h-2.5" />
-                <span className="text-[9px] font-bold uppercase tracking-widest">{formatMatchDate(match.rawDate)}</span>
-              </div>
-              <span className="text-[8px] font-black text-[#C5A059] uppercase tracking-widest">{match.category || "Intramurals"}</span>
-            </div>
+          <div className="flex items-center gap-2">
+            <MapPin className="size-3.5 shrink-0 text-white/40" />
+            <span className="truncate">{match.venue}</span>
           </div>
         </div>
       </div>
 
-      <div className="absolute inset-0 opacity-[0.03] pointer-events-none bg-[url('https://grainy-gradients.vercel.app/noise.svg')]" />
+      {/* Covers the card so the whole tile opens the details drawer. */}
+      <button type="button" onClick={onOpenDetails} aria-label={`View ${match.league}: ${title}`} className="absolute inset-0" />
 
-      <EditMatchModal match={match} open={editDialogOpen} onOpenChange={handleEditOpenChange} />
-      <DeleteMatchModal match={match} open={deleteDialogOpen} onOpenChange={handleDeleteOpenChange} />
-    </div>
+      {(onEdit || onDelete) && (
+        <div className="relative flex items-center gap-2 border-t border-white/[0.07] px-4 py-2.5">
+          {onEdit && (
+            <button type="button" onClick={onEdit} aria-label={`Edit ${title}`} className={btn.icon}>
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+          {onDelete && (
+            <button type="button" onClick={onDelete} aria-label={`Delete ${title}`} className={btn.icon}>
+              <Trash2 className="size-3.5" />
+            </button>
+          )}
+          {onFinalize && match.statusType === "live" && (
+            <button type="button" onClick={onFinalize} className={cn(btn.gold, "ml-auto h-9 px-3 text-[13px]")}>
+              <Flag className="size-3.5" /> Final score
+            </button>
+          )}
+        </div>
+      )}
+    </article>
   );
-};
+}

@@ -127,8 +127,8 @@ export function StatusPill({
     type === "live"
       ? "bg-ia-accent border-transparent text-white"
       : type === "final"
-      ? "bg-white/[0.04] border-white/[0.07] text-white/35"
-      : "bg-ia-gold/[0.08] border-ia-gold/25 text-ia-gold";
+      ? "bg-black/60 border-white/15 text-white/70"
+      : "bg-black/60 border-ia-gold/40 text-ia-gold";
 
   return (
     <span

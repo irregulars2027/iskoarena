@@ -1,96 +1,59 @@
 "use client";
 
-// ─── Email Confirmation Handler ───────────────────────────────────────────────
-// Route: /auth/confirm
-//
-// Supabase email-change links arrive as:
-//   /auth/confirm?token_hash=<hash>&type=email_change
-//
-// Flow:
-//   1. Read token_hash + type from URL
-//   2. Exchange via supabase.auth.verifyOtp() — commits the email change
-//   3. Mirror new email into profiles table (verifyOtp only updates auth.users)
-//   4. Redirect to /dashboard/profile?emailChanged=1 (success toast)
-//
-// Wrapped in <Suspense> because useSearchParams requires it in Next.js App Router.
+// Landing page for the links in Supabase's sign-up and email-change emails:
+//   /auth/confirm?token_hash=<hash>&type=signup|email|email_change
 
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import type { EmailOtpType } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase/client";
-import { Loader2 } from "lucide-react";
-
-// ── Inner component — reads URL params and processes the token ────────────────
+import { ErrorState, PageLoader, btn } from "@/components/dashboard/PageKit";
 
 function ConfirmHandler() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  // Ref prevents the effect from firing twice under React Strict Mode
-  const handled = useRef(false);
+  const params = useSearchParams();
+  const handled = useRef(false); // the token works once; Strict Mode runs effects twice
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (handled.current) return;
     handled.current = true;
 
-    const tokenHash = searchParams.get("token_hash");
-    const type = searchParams.get("type");
+    void (async () => {
+      const tokenHash = params.get("token_hash");
+      const type = params.get("type") as EmailOtpType | null;
+      if (!tokenHash || !type) return setFailed(true);
 
-    async function confirm() {
-      // No token — nothing to process, send to landing
-      if (!tokenHash || !type) {
-        router.replace("/");
-        return;
-      }
+      const { data, error } = await supabase.auth.verifyOtp({ token_hash: tokenHash, type });
+      if (error || !data.user) return setFailed(true);
+      if (type !== "email_change") return router.replace("/dashboard");
 
-      // Exchange the one-time token — this commits the email change in auth.users
-      const { data, error } = await supabase.auth.verifyOtp({
-        token_hash: tokenHash,
-        type: type as "email_change" | "signup",
-      });
-
-      if (error || !data.user) {
-        console.error("Email confirmation failed:", error?.message);
-        router.replace("/dashboard/profile?emailError=1");
-        return;
-      }
-
-      // Mirror the new email into the profiles row (auth.verifyOtp only
-      // touches auth.users — profiles.email would be stale without this)
-      if (data.user.email) {
-        const { error: mirrorErr } = await supabase
-          .from("profiles")
-          .update({ email: data.user.email, updated_at: new Date().toISOString() })
-          .eq("id", data.user.id);
-
-        // Non-fatal — auth email is already changed; log and continue
-        if (mirrorErr) console.error("Profile email mirror failed:", mirrorErr.message);
-      }
-
+      // Supabase only updates its own user record; keep our profile in step.
+      const { error: profileError } = await supabase
+        .from("profiles")
+        .update({ email: data.user.email, updated_at: new Date().toISOString() })
+        .eq("id", data.user.id);
+      if (profileError) console.error("Profile email update failed:", profileError.message);
       router.replace("/dashboard/profile?emailChanged=1");
-    }
+    })();
+  }, [params, router]);
 
-    confirm();
-  }, [searchParams, router]);
-
+  if (!failed) return <PageLoader text="Confirming your email" />;
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-4 bg-[#050505]">
-      <Loader2 className="size-8 animate-spin text-[#A91D3A]" />
-      <p className="text-sm font-medium text-zinc-500">Confirming your email address&hellip;</p>
+    <div className="mx-auto max-w-xl px-4 py-24">
+      <ErrorState title="This link didn't work" description="It may have expired or been used already. If your email is confirmed, just log in." />
+      <Link href="/" className={`${btn.primary} mt-4 w-full`}>Back to IskoArena</Link>
     </div>
   );
 }
 
-// ── Page export — Suspense boundary satisfies Next.js useSearchParams rule ───
-
 export default function AuthConfirmPage() {
   return (
-    <Suspense
-      fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#050505]">
-          <Loader2 className="size-8 animate-spin text-[#A91D3A]" />
-        </div>
-      }
-    >
-      <ConfirmHandler />
-    </Suspense>
+    <main className="min-h-screen bg-ia-bg text-white">
+      <Suspense fallback={<PageLoader text="Confirming your email" />}>
+        <ConfirmHandler />
+      </Suspense>
+    </main>
   );
 }

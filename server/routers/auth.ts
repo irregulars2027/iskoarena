@@ -1,7 +1,8 @@
 import { router, publicProcedure, adminProcedure } from "../trpc";
-import { supabaseAdmin } from "@/lib/supabase/server";
+import { supabaseAdmin, createAnonClient } from "@/lib/supabase/server";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { strongPassword } from "@/lib/password";
 
 export const authRouter = router({
   // Reads ctx.user (resolved once per request in createTRPCContext) instead of
@@ -13,7 +14,7 @@ export const authRouter = router({
       .from("profiles")
       .select("*")
       .eq("id", ctx.user.id)
-      .single();
+      .maybeSingle();
     return { user: ctx.user, profile };
   }),
 
@@ -23,62 +24,58 @@ export const authRouter = router({
     .input(
       z.object({
         full_name: z.string().trim().min(2).max(80),
-        email: z.string().email().toLowerCase(),
-        password: z.string().min(6).max(72), // 72 = bcrypt max
+        email: z.string().trim().toLowerCase().email(),
+        password: strongPassword,
       }),
     )
     .mutation(async ({ input }) => {
-      // email_confirm:false forces Supabase to send a verification link before
-      // the user can log in. Without this, anyone could squat on a victim's
-      // email and immediately access their would-be account.
-      const { data: created, error: authErr } =
-        await supabaseAdmin.auth.admin.createUser({
-          email: input.email,
-          password: input.password,
-          email_confirm: false,
-          user_metadata: { full_name: input.full_name },
-        });
+      // auth.signUp (unlike admin.createUser) sends the confirmation email.
+      const { data, error } = await createAnonClient().auth.signUp({
+        email: input.email,
+        password: input.password,
+        options: { data: { full_name: input.full_name } },
+      });
 
-      if (authErr || !created.user) {
-        if (authErr?.message?.toLowerCase().includes("already")) {
+      if (error) {
+        const alreadyRegistered = error.message.toLowerCase().includes("already");
+        throw new TRPCError({
+          code: alreadyRegistered ? "CONFLICT" : "BAD_REQUEST",
+          message: alreadyRegistered ? "Email already registered." : error.message,
+        });
+      }
+
+      const user = data.user;
+      // With confirmation on, Supabase hides duplicates behind a user that has
+      // no identities.
+      if (!user || user.identities?.length === 0) {
+        throw new TRPCError({ code: "CONFLICT", message: "Email already registered." });
+      }
+
+      // Repeat sign-ups for a still-unconfirmed address return the existing
+      // user; only touch the profile of an account created by this request.
+      const isNewUser = Date.now() - new Date(user.created_at).getTime() < 60_000;
+      if (isNewUser) {
+        // Upsert because the on_auth_user_created trigger may already have
+        // inserted the row. RLS policies must check role = 'admin' positively.
+        const { error: profileErr } = await supabaseAdmin.from("profiles").upsert({
+          id: user.id,
+          email: input.email,
+          full_name: input.full_name,
+          role: "user",
+        }, { onConflict: "id" });
+
+        if (profileErr) {
+          console.error("Profile insert error:", profileErr.message);
+          // Remove the orphan auth user so the email can be used again.
+          await supabaseAdmin.auth.admin.deleteUser(user.id);
           throw new TRPCError({
-            code: "CONFLICT",
-            message: "Email already registered.",
+            code: "INTERNAL_SERVER_ERROR",
+            message: "Could not create profile. Please try again.",
           });
         }
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Signup failed. Please try again.",
-        });
       }
 
-      // If profile insert fails, delete the orphan auth user so the email
-      // isn't permanently blocked from re-signing-up.
-      const userId = created.user.id;
-      // Upsert (not insert) because Supabase has an on_auth_user_created trigger
-      // that auto-creates a profile row. We update it with full_name/email/role
-      // rather than inserting a duplicate (which would violate profiles_pkey).
-      // role:"user" is the viewer tier — the public signup default. Admins are
-      // promoted separately via promoteToAdmin. RLS policies MUST check
-      // role === 'admin' positively, never `!= 'admin'`, otherwise plain
-      // "user" rows would slip through any admin-only gate.
-      const { error: profileErr } = await supabaseAdmin.from("profiles").upsert({
-        id: userId,
-        email: input.email,
-        full_name: input.full_name,
-        role: "user",
-      }, { onConflict: "id" });
-
-      if (profileErr) {
-        console.error("Profile insert error:", profileErr.message);
-        await supabaseAdmin.auth.admin.deleteUser(userId);
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "Could not create profile. Please try again.",
-        });
-      }
-
-      return { success: true };
+      return { success: true, needsConfirmation: !data.session };
     }),
 
   // Admin-only — promotes an existing user to the 'admin' role.

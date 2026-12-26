@@ -1,69 +1,37 @@
-// Dashboard V2 — BottomLine running ticker.
-// Marquee animation (iaTicker, 40s linear infinite) is defined in app/globals.css.
-// Pauses for users with prefers-reduced-motion (handled in globals.css).
-//
-// mode='live'     → red "● LIVE" tab — shown when today has live/upcoming matches.
-// mode='upcoming' → gold "UPCOMING" tab — shown when today is done, tomorrow has matches.
-// Callers hide the ticker entirely when the event has no future matches.
+// Running ticker under the dashboard hero. The iaTicker marquee lives in
+// app/globals.css and stops for prefers-reduced-motion.
 "use client";
 
+import { cn } from "@/lib/utils";
 import { LiveDot } from "./DashboardPrimitives";
 import type { TickerItem } from "./dashboard-data";
 
-type TickerMode = "live" | "upcoming";
+const MODES = { live: "LIVE", today: "TODAY", upcoming: "TOMORROW" } as const;
 
-export function LiveTicker({
-  items,
-  mode = "live",
-}: {
-  items: TickerItem[];
-  mode?: TickerMode;
-}) {
-  // Seamless marquee: render items twice so the translateX(-50%) loop looks
-  // continuous — when the first half scrolls out, the second half is identical.
-  const doubled = [...items, ...items];
-
-  const isLiveMode = mode === "live";
+export function LiveTicker({ items, mode }: { items: TickerItem[]; mode: keyof typeof MODES }) {
+  // Two identical halves make the -50% loop seamless; each must fill the screen.
+  const half = Array.from({ length: Math.ceil(8 / items.length) }, () => items).flat();
 
   return (
-    <div className="h-9 bg-black border-y border-white/[0.07] overflow-hidden relative flex items-center">
-      {/* Left tab — angled clip-path gives the broadcast-channel-bug feel.
-          Red with pulsing dot for live mode; gold (no dot) for upcoming mode. */}
+    <div className="relative flex h-10 items-center overflow-hidden border-b border-white/[0.07] bg-black">
       <div
-        className={`h-full flex items-center gap-2 flex-shrink-0 font-bebas text-sm tracking-[0.18em] z-[2] text-white ${
-          isLiveMode ? "bg-ia-accent" : "bg-ia-gold"
-        }`}
-        style={{
-          padding: "0 24px 0 14px",
-          clipPath: "polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%)",
-        }}
+        className={cn("z-[2] flex h-full shrink-0 items-center gap-2 pl-4 pr-6 font-bebas text-sm tracking-[0.14em]", mode === "live" ? "bg-ia-accent text-white" : "bg-ia-gold text-black")}
+        style={{ clipPath: "polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%)" }}
       >
-        {isLiveMode ? (
-          <>
-            <LiveDot size={8} className="text-white" />
-            LIVE
-          </>
-        ) : (
-          // Gold "UPCOMING" tab — no pulse dot, text in black for contrast on gold.
-          <span className="text-black">UPCOMING</span>
-        )}
+        {mode === "live" && <LiveDot size={8} />}
+        {MODES[mode]}
       </div>
-
-      {/* Marquee row — items scroll continuously left. */}
-      <div className="ia-ticker-marquee flex gap-9 animate-[iaTicker_40s_linear_infinite] whitespace-nowrap pl-6 font-mono tabular-nums text-[13px] text-zinc-100">
-        {doubled.map((it, i) => (
-          <span key={i} className="inline-flex items-center gap-2.5">
-            <span
-              className={`font-bold text-[10px] tracking-[0.15em] ${
-                it.status === "LIVE" ? "text-ia-accent" : "text-ia-gold"
-              }`}
-            >
-              {it.status === "LIVE" ? "● LIVE" : it.status}
-            </span>
-            <span className="text-white/50 text-[11px]">{it.sport.toUpperCase()}</span>
-            <span className="text-zinc-100">{it.match}</span>
-            <span className="text-white/15">—</span>
-          </span>
+      <div className="ia-ticker-marquee flex shrink-0 animate-[iaTicker_40s_linear_infinite] whitespace-nowrap font-mono text-[13px] tabular-nums">
+        {[0, 1].map((copy) => (
+          <div key={copy} className="flex shrink-0" aria-hidden={copy === 1}>
+            {half.map((it, i) => (
+              <span key={i} className="inline-flex items-center gap-2.5 pl-9" aria-hidden={i >= items.length}>
+                <span className={cn("text-[11px] font-bold", it.status === "LIVE" ? "text-ia-accent" : "text-ia-gold")}>{it.status}</span>
+                <span className="text-[11px] text-white/55">{it.sport}</span>
+                <span>{it.match}</span>
+              </span>
+            ))}
+          </div>
         ))}
       </div>
     </div>

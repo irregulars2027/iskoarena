@@ -1,20 +1,10 @@
 "use client";
 
-// IskoArena Dashboard V2 — Broadcast Studio.
-// Cinematic featured-match hero → BottomLine ticker → main body grid:
-//   left rail:  scoreboard list + headlines (live media uploads)
-//   right rail: standings (trpc.match.getStandings) + top performer
-//               (trpc.featuredPlayer.getCurrent) + admin match ops
-//
-// All sections are wired to live data.
-
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Loader2, Plus, Image as ImageIcon, FileEdit } from "lucide-react";
-
+import { FileEdit, Image as ImageIcon, Plus } from "lucide-react";
 import { useRole } from "@/providers/RoleProvider";
 import { trpc } from "@/lib/trpc";
-
 import { HeroFeaturedMatch } from "@/components/dashboard/HeroFeaturedMatch";
 import { LiveTicker } from "@/components/dashboard/LiveTicker";
 import { ScoreboardRow } from "@/components/dashboard/ScoreboardRow";
@@ -22,203 +12,110 @@ import { StandingsWidget } from "@/components/dashboard/StandingsWidget";
 import { TopPerformerCard } from "@/components/dashboard/TopPerformerCard";
 import { NewsCard } from "@/components/dashboard/NewsCard";
 import { MediaPreviewModal, type PreviewMediaItem } from "@/components/dashboard/MediaPreviewModal";
-import {
-  Eyebrow,
-  SectionTitle,
-} from "@/components/dashboard/DashboardPrimitives";
-import {
-  matchToTickerItem,
-  toV2Match,
-  isToday,
-  isTomorrow,
-  type V2Match,
-} from "@/components/dashboard/dashboard-data";
+import { SectionTitle } from "@/components/dashboard/DashboardPrimitives";
+import { ErrorState, PageBody, PageLoader, PageShell, btn, label, panel } from "@/components/dashboard/PageKit";
+import { isToday, isTomorrow, matchToTickerItem, toV2Match, type V2Match } from "@/components/dashboard/dashboard-data";
+import { cn } from "@/lib/utils";
 
-// ── Admin-only widget — quick CRUD shortcuts ────────────────────────────────
-function MatchOpsCard() {
-  // Three primary admin actions on the dashboard: new match, record result, upload media.
-  // Each links to the page that owns that workflow (already exists in V1).
-  return (
-    <div className="bg-[#0d0d0d] border border-white/[0.07] rounded-[3px] p-3.5">
-      <Eyebrow color="gold" mono className="mb-3">ADMIN · MATCH OPS</Eyebrow>
-      <div className="flex flex-col gap-2">
-        <Link
-          href="/dashboard/matches"
-          className="flex items-center gap-2.5 px-3 py-2 bg-black/40 border border-white/[0.07] rounded-[3px] text-white text-sm hover:bg-ia-accent/10 hover:border-ia-accent transition-colors"
-        >
-          <Plus className="size-4 text-ia-accent" />
-          <span className="font-bebas tracking-[0.08em]">NEW MATCH</span>
-        </Link>
-        <Link
-          href="/dashboard/matches"
-          className="flex items-center gap-2.5 px-3 py-2 bg-black/40 border border-white/[0.07] rounded-[3px] text-white text-sm hover:bg-ia-accent/10 hover:border-ia-accent transition-colors"
-        >
-          <FileEdit className="size-4 text-ia-accent" />
-          <span className="font-bebas tracking-[0.08em]">RECORD RESULT</span>
-        </Link>
-        <Link
-          href="/dashboard/media"
-          className="flex items-center gap-2.5 px-3 py-2 bg-black/40 border border-white/[0.07] rounded-[3px] text-white text-sm hover:bg-ia-accent/10 hover:border-ia-accent transition-colors"
-        >
-          <ImageIcon className="size-4 text-ia-accent" />
-          <span className="font-bebas tracking-[0.08em]">UPLOAD MEDIA</span>
-        </Link>
-      </div>
-    </div>
-  );
+const startOf = (m: V2Match) => (m.rawDate ? new Date(m.rawDate).getTime() : 0);
+
+/** Live match first, then the next one to start, then the latest result. */
+function pickFeatured(matches: V2Match[]): V2Match | null {
+  const live = matches.find((m) => m.statusType === "live");
+  if (live) return live;
+  const next = matches
+    .filter((m) => m.statusType === "upcoming" && startOf(m) >= Date.now())
+    .sort((a, b) => startOf(a) - startOf(b))[0];
+  if (next) return next;
+  return matches.filter((m) => m.statusType === "completed").sort((a, b) => startOf(b) - startOf(a))[0] ?? matches[0] ?? null;
 }
 
-// ── Main Dashboard component ────────────────────────────────────────────────
+const STATUS_ORDER: Record<string, number> = { live: 0, upcoming: 1 };
+
+function Empty({ children }: { children: string }) {
+  return <p className={cn(panel, "px-4 py-6 text-sm text-white/55")}>{children}</p>;
+}
+
 export default function DashboardPage() {
   const { isAdmin, loading: roleLoading } = useRole();
-  const { data: matchesData, isLoading: matchesLoading } = trpc.match.getAll.useQuery();
+  const matchesQuery = trpc.match.getAll.useQuery();
+  const mediaQuery = trpc.media.getAll.useQuery();
+  const [preview, setPreview] = useState<PreviewMediaItem | null>(null);
 
-  // Headlines — 3 latest media uploads. publicProcedure so no auth needed.
-  const { data: mediaData } = trpc.media.getAll.useQuery();
-  const headlineItems = useMemo<PreviewMediaItem[]>(
-    () => (mediaData ?? []).slice(0, 3),
-    [mediaData]
-  );
+  const { featured, today, ticker, tickerMode } = useMemo(() => {
+    const all = (matchesQuery.data ?? []).map(toV2Match);
+    const featured = pickFeatured(all);
+    const todayAll = all.filter((m) => isToday(m.rawDate));
+    // The ticker covers today while games remain, then tomorrow's schedule.
+    const active = todayAll.some((m) => m.statusType !== "completed");
+    const tomorrow = all.filter((m) => isTomorrow(m.rawDate) && m.statusType === "upcoming");
+    return {
+      featured,
+      today: todayAll
+        .filter((m) => m.id !== featured?.id)
+        .sort((a, b) => (STATUS_ORDER[a.statusType] ?? 2) - (STATUS_ORDER[b.statusType] ?? 2) || startOf(a) - startOf(b)),
+      ticker: (active ? todayAll : tomorrow).map(matchToTickerItem),
+      tickerMode: todayAll.some((m) => m.statusType === "live") ? ("live" as const) : active ? ("today" as const) : ("upcoming" as const),
+    };
+  }, [matchesQuery.data]);
 
-  // Which media item (if any) has the preview modal open.
-  const [selectedMedia, setSelectedMedia] = useState<PreviewMediaItem | null>(null);
+  if (roleLoading || matchesQuery.isLoading) return <PageLoader text="Loading dashboard" />;
 
-  // Adapt tRPC matches → V2 shape, then derive all derived state in one pass.
-  // Re-runs only when match data changes (not on StandingsWidget tab clicks).
-  const { featured, scoreboardMatches, tickerItems, tickerMode, showTicker } = useMemo(() => {
-    const v2 = (matchesData ?? []).map(toV2Match);
-
-    // ── Hero (featured match) ───────────────────────────────────────────────
-    // Picks the most interesting match regardless of date: live first, then
-    // next upcoming, then most-recent completed. Hero is always visible.
-    const featuredMatch: V2Match | null =
-      v2.find((m) => m.statusType === "live") ??
-      v2.find((m) => m.statusType === "upcoming") ??
-      v2[0] ??
-      null;
-
-    // ── Scoreboard (today only) ─────────────────────────────────────────────
-    // Show only matches whose rawDate falls on today's calendar day (local time).
-    // Sort: live → upcoming (chronological) → completed (chronological).
-    // Excludes the featured match since it already appears prominently in the hero.
-    const todayMatches = v2
-      .filter((m) => isToday(m.rawDate) && m.id !== featuredMatch?.id)
-      .sort((a, b) => {
-        // Priority bucket: live=0, upcoming=1, completed=2
-        const bucket = (s: V2Match["statusType"]) =>
-          s === "live" ? 0 : s === "upcoming" ? 1 : 2;
-        const bucketDiff = bucket(a.statusType) - bucket(b.statusType);
-        if (bucketDiff !== 0) return bucketDiff;
-        // Within the same bucket, sort chronologically by rawDate.
-        const dateA = a.rawDate ? new Date(a.rawDate).getTime() : 0;
-        const dateB = b.rawDate ? new Date(b.rawDate).getTime() : 0;
-        return dateA - dateB;
-      });
-
-    // ── Ticker ──────────────────────────────────────────────────────────────
-    // Three states:
-    //   'live'     → today has live or upcoming matches → show them in ticker.
-    //   'upcoming' → today's matches are all done (or none), but tomorrow has
-    //                upcoming matches → show tomorrow's schedule with gold tab.
-    //   hidden     → no future matches at all (event ended) → don't render ticker.
-    const todayActive = v2.filter(
-      (m) => isToday(m.rawDate) && (m.statusType === "live" || m.statusType === "upcoming")
-    );
-    const tomorrowUpcoming = v2.filter(
-      (m) => isTomorrow(m.rawDate) && m.statusType === "upcoming"
-    );
-
-    let tickerMode: "live" | "upcoming" = "live";
-    let showTicker = false;
-    let tickerItems: ReturnType<typeof matchToTickerItem>[] = [];
-
-    if (todayActive.length > 0) {
-      // Today still has live or upcoming — show all of today's matches in ticker.
-      tickerMode = "live";
-      showTicker = true;
-      tickerItems = v2
-        .filter((m) => isToday(m.rawDate))
-        .map(matchToTickerItem);
-    } else if (tomorrowUpcoming.length > 0) {
-      // Today is done, but tomorrow has matches — show them with UPCOMING tab.
-      tickerMode = "upcoming";
-      showTicker = true;
-      tickerItems = tomorrowUpcoming.map(matchToTickerItem);
-    }
-    // else: no future matches → showTicker stays false → ticker is hidden.
-
-    return { featured: featuredMatch, scoreboardMatches: todayMatches, tickerItems, tickerMode, showTicker };
-  }, [matchesData]);
-
-  // Loading state — neutral spinner over page bg, matches the rest of the app.
-  if (roleLoading || matchesLoading) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-[#060606]">
-        <Loader2 className="size-8 animate-spin text-ia-accent" />
-      </div>
-    );
-  }
+  const headlines = (mediaQuery.data ?? []).slice(0, 3);
 
   return (
-    <div className="bg-[#060606] text-zinc-100 min-h-screen -mx-0">
-      {/* ─── ① Cinematic hero ─── */}
+    <PageShell>
       <HeroFeaturedMatch match={featured} />
+      {ticker.length > 0 && <LiveTicker items={ticker} mode={tickerMode} />}
 
-      {/* ─── ② BottomLine ticker — hidden when event has no future matches ─── */}
-      {showTicker && <LiveTicker items={tickerItems} mode={tickerMode} />}
+      <PageBody className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="min-w-0 space-y-8">
+          <section>
+            <SectionTitle>Scoreboard · Today</SectionTitle>
+            <div className="mt-3.5 flex flex-col gap-2.5">
+              {matchesQuery.isError ? (
+                <ErrorState title="Couldn't load matches" onRetry={() => matchesQuery.refetch()} />
+              ) : today.length > 0 ? (
+                today.map((m) => <ScoreboardRow key={m.id} match={m} />)
+              ) : (
+                <Empty>{featured && isToday(featured.rawDate) ? "No other matches today." : "No matches scheduled for today."}</Empty>
+              )}
+            </div>
+          </section>
 
-      {/* ─── ③ Main body grid ─── */}
-      {/* Mobile: stacked single column. lg+: 1fr + 360px fixed right rail. */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-6 px-4 sm:px-7 pt-6 pb-10">
-        {/* Left column — scoreboard + headlines */}
-        <main className="min-w-0">
-          <SectionTitle>SCOREBOARD · TODAY</SectionTitle>
-          <div className="flex flex-col gap-2.5 mt-3.5">
-            {scoreboardMatches.length > 0 ? (
-              scoreboardMatches.map((m) => <ScoreboardRow key={m.id} match={m} />)
-            ) : (
-              <div className="text-sm text-white/40 px-4 py-6 bg-[#0d0d0d] border border-white/[0.07] rounded-[3px]">
-                No matches scheduled for today.
-              </div>
-            )}
-          </div>
+          <section>
+            <SectionTitle>Headlines</SectionTitle>
+            <div className="mt-3.5">
+              {mediaQuery.isError ? (
+                <ErrorState title="Couldn't load headlines" onRetry={() => mediaQuery.refetch()} />
+              ) : headlines.length > 0 ? (
+                <div className="grid gap-3 md:grid-cols-3">
+                  {headlines.map((item) => <NewsCard key={item.id} item={item} onClick={() => setPreview(item)} />)}
+                </div>
+              ) : (
+                <Empty>{mediaQuery.isLoading ? "Loading headlines…" : "No media uploads yet."}</Empty>
+              )}
+            </div>
+          </section>
+        </div>
 
-          <div className="mt-8">
-            <SectionTitle>HEADLINES</SectionTitle>
-            {headlineItems.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-3.5">
-                {headlineItems.map((item) => (
-                  <NewsCard
-                    key={item.id}
-                    item={item}
-                    onClick={() => setSelectedMedia(item)}
-                  />
-                ))}
-              </div>
-            ) : (
-              <p className="mt-3.5 text-sm text-white/40 px-4 py-6 bg-[#0d0d0d] border border-white/[0.07] rounded-[3px]">
-                No media uploads yet.
-              </p>
-            )}
-          </div>
-        </main>
-
-        {/* Right column — standings + spotlight. Sticky-ish on lg+. */}
-        <aside className="min-w-0 flex flex-col gap-4">
+        <aside className="flex min-w-0 flex-col gap-4">
           <StandingsWidget />
           <TopPerformerCard />
-          {/* Admin-only widget appears at the bottom of the right rail. */}
-          {isAdmin && <MatchOpsCard />}
+          {isAdmin && (
+            <div className={cn(panel, "p-4")}>
+              <p className={cn(label, "mb-3 text-ia-gold")}>Admin shortcuts</p>
+              <div className="flex flex-col gap-2">
+                <Link href="/dashboard/matches?new=1" className={cn(btn.ghost, "justify-start")}><Plus className="size-4 text-ia-gold" /> New match</Link>
+                <Link href="/dashboard/matches?status=live" className={cn(btn.ghost, "justify-start")}><FileEdit className="size-4 text-ia-gold" /> Record result</Link>
+                <Link href="/dashboard/media?upload=1" className={cn(btn.ghost, "justify-start")}><ImageIcon className="size-4 text-ia-gold" /> Upload media</Link>
+              </div>
+            </div>
+          )}
         </aside>
-      </div>
+      </PageBody>
 
-      {/* Media preview modal — rendered in a portal above everything */}
-      {selectedMedia && (
-        <MediaPreviewModal
-          item={selectedMedia}
-          onClose={() => setSelectedMedia(null)}
-        />
-      )}
-    </div>
+      {preview && <MediaPreviewModal key={preview.id} item={preview} onClose={() => setPreview(null)} />}
+    </PageShell>
   );
 }

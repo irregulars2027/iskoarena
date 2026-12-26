@@ -1,73 +1,39 @@
-// Dashboard V2 — Headlines card backed by real media uploads.
-// Same visual: 110px photo header + sport tag chip + title + date footer.
-// Clicking the card calls onClick so the parent can open MediaPreviewModal.
+// Dashboard headline card for one media upload.
 "use client";
 
-import Image from "next/image";
 import { formatDistanceToNow } from "date-fns";
+import { Play } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { panel } from "./PageKit";
+import { RemoteImage } from "./RemoteImage";
 import type { PreviewMediaItem } from "./MediaPreviewModal";
 
-export function NewsCard({
-  item,
-  onClick,
-}: {
-  item: PreviewMediaItem;
-  onClick: () => void;
-}) {
-  // Use the first image in the images array, then fall back to the bare URL.
-  // Videos and image-only uploads both end up with something to show.
-  const imgSrc = item.images[0]?.url ?? (item.type === "image" ? item.url : null);
-
-  const dateLabel = item.createdAt
-    ? formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })
-    : "";
-
+export function NewsCard({ item, onClick }: { item: PreviewMediaItem; onClick: () => void }) {
+  const isVideo = item.type === "video";
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="text-left w-full bg-[#0d0d0d] border border-white/[0.07] rounded-[3px] overflow-hidden cursor-pointer transition-transform duration-300 hover:-translate-y-0.5 hover:border-white/[0.14] hover:shadow-lg"
-    >
-      {/* Photo header — 110px, gradient fade-to-dark + tag chip */}
-      <div className="relative h-[110px] overflow-hidden bg-zinc-900">
-        {imgSrc ? (
-          <Image
-            src={imgSrc}
-            alt={item.title}
-            fill
-            sizes="(max-width: 768px) 100vw, 360px"
-            className="object-cover"
-          />
+    <button type="button" onClick={onClick} className={cn(panel, "group w-full overflow-hidden text-left transition-colors hover:border-white/25")}>
+      <div className="relative h-36 overflow-hidden bg-black">
+        {isVideo ? (
+          <>
+            <video src={`${item.url}#t=0.1`} preload="metadata" muted playsInline className="size-full object-cover" />
+            <Play className="absolute left-1/2 top-1/2 size-9 -translate-x-1/2 -translate-y-1/2 fill-white text-white drop-shadow" />
+          </>
         ) : (
-          // Gradient fallback for video-only posts without a thumbnail
-          <div
-            className="absolute inset-0"
-            style={{
-              background: "linear-gradient(135deg, rgba(169,29,58,0.33), rgba(212,175,55,0.13), #000)",
-            }}
+          <RemoteImage
+            src={item.images[0]?.url ?? item.url}
+            alt=""
+            width={420}
+            className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
+            fallback={<div className="size-full bg-gradient-to-br from-ia-maroon/60 to-black" />}
           />
         )}
-        {/* Bottom fade — keeps tag chip legible on light photos */}
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{ background: "linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.8) 100%)" }}
-        />
-        {/* Sport tag chip — maroon block, top-left */}
-        <div className="absolute top-2 left-2 bg-ia-accent px-1.5 py-[3px] font-bebas text-[10px] tracking-[0.15em] text-white">
-          {(item.sport ?? "MEDIA").toUpperCase()}
-        </div>
-      </div>
-
-      {/* Body — min-height on title keeps 3-up grid aligned */}
-      <div className="p-3">
-        <div className="font-semibold text-[13px] leading-[1.35] text-white min-h-[54px] line-clamp-3">
-          {item.title}
-        </div>
-        {dateLabel && (
-          <div className="mt-2 text-[10px] text-white/35 font-mono tracking-[0.05em]">
-            {dateLabel}
-          </div>
+        {item.sport && (
+          <span className="absolute left-2 top-2 bg-ia-accent px-2 py-0.5 font-bebas text-xs tracking-[0.1em] text-white">{item.sport}</span>
         )}
+      </div>
+      <div className="p-3.5">
+        <p className="line-clamp-2 min-h-10 text-sm leading-5 text-white">{item.title}</p>
+        <p className="mt-2 text-xs text-white/50">{formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}</p>
       </div>
     </button>
   );

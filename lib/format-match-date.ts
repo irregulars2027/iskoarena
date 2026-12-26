@@ -14,13 +14,13 @@
 
 const FALLBACK = "TBD";
 
-/** Returns a locale-formatted date string (e.g. "5/20/2026"), or "TBD" when the input is null/invalid. */
+/** Returns a locale-formatted date string (e.g. "May 20, 2026"), or "TBD" when the input is null/invalid. */
 export function formatMatchDate(rawDate: string | null | undefined): string {
   if (!rawDate) return FALLBACK;
   const d = new Date(rawDate);
   // Date constructor returns Invalid Date silently — guard against it.
   if (Number.isNaN(d.getTime())) return FALLBACK;
-  return d.toLocaleDateString();
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 }
 
 /** Returns a locale-formatted 2-digit hour:minute string (e.g. "4:30 PM"), or "TBD" when the input is null/invalid. */

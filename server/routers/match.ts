@@ -7,7 +7,7 @@ const uuid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-
   "Invalid UUID");
 
 // Allowed match statuses — mirrored by the front-end status filter.
-// If you add a status here, also update FILTER_OPTIONS in features/matches/components/Box.tsx.
+// If you add a status here, also update the status filter in features/matches/MatchesPage.tsx.
 const matchStatus = z.enum(["upcoming", "live", "completed"]);
 
 // Allowed match categories — mirrors the Postgres `match_category` enum.

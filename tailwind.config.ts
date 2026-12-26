@@ -1,3 +1,4 @@
+import animate from "tailwindcss-animate";
 import type { Config } from "tailwindcss";
 
 const config: Config = {
@@ -79,7 +80,6 @@ const config: Config = {
       },
       fontFamily: {
         sans: ['var(--font-sans)', 'ui-sans-serif', 'system-ui'],
-        maroons: ["Maroons Strong", "sans-serif"],
         // Design-spec fonts for the new landing page.
         bebas: ['var(--font-bebas)', 'sans-serif'],   // Display headlines (ISKOARENA, section heads)
         mono:  ['var(--font-mono)', 'ui-monospace'],  // JetBrains Mono — scores/timestamps with tabular-nums
@@ -87,7 +87,7 @@ const config: Config = {
     }
   },
   plugins: [
-    require("tailwindcss-animate"),
+    animate,
     function ({ addUtilities }: { addUtilities: any }) {
       addUtilities({
         ".transform-style-3d": {

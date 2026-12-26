@@ -1,65 +1,45 @@
-﻿"use client";
-import React from "react";
+"use client";
+
+import { useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { trpc } from "@/lib/trpc";
 import { supabase } from "@/lib/supabase/client";
-import { useRouter } from "next/navigation";
 import { TopBar } from "@/components/topbar";
-import { Toaster } from "@/components/ui/sonner";
-import { Loader2 } from "lucide-react";
+import { ErrorState, PageLoader } from "@/components/dashboard/PageKit";
 import { RoleProvider } from "@/providers/RoleProvider";
-// Single shared notification context for the whole dashboard — wraps both
-// the TopBar bell and any future consumer in one realtime subscription.
 import { NotificationProvider } from "@/features/notifications/NotificationProvider";
 
-export default function DashboardLayout({ children }: { children: React.ReactNode }) {
+export default function DashboardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const utils = trpc.useUtils();
+  const queryClient = useQueryClient();
+  // proxy.ts already turned signed-out visitors away; this covers a session
+  // that ends while the app is open.
+  const { data: auth, isLoading, isError, refetch } = trpc.auth.getSession.useQuery();
+  const signedOut = !isLoading && !isError && !auth;
 
-  // Route protection lives in middleware.ts. By the time this layout renders,
-  // the cookie-based session has already been validated server-side.
-  const { data: auth, isLoading } = trpc.auth.getSession.useQuery();
+  useEffect(() => {
+    if (signedOut) router.replace("/");
+  }, [signedOut, router]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    utils.auth.getSession.invalidate();
-    router.push("/");
+    router.replace("/");
+    queryClient.clear(); // don't show this account's data to the next one
   };
 
-  if (isLoading) {
-    return (
-      <div className="h-screen bg-surface-page flex items-center justify-center">
-        <Loader2
-          className="w-8 h-8 animate-spin"
-          style={{ color: "var(--accent-maroon)" }}
-        />
-      </div>
-    );
+  if (isError) {
+    return <div className="mx-auto max-w-xl px-4 py-24"><ErrorState title="Couldn't load your session" onRetry={() => refetch()} /></div>;
   }
-
-  // Render nothing while the redirect is in flight
-  if (!auth) return null;
+  if (!auth) return <PageLoader />;
 
   return (
-    // RoleProvider wraps the entire dashboard so every child component
-    // that calls useRole() receives the real role from Supabase profiles.
     <RoleProvider>
-      {/* NotificationProvider sits inside RoleProvider so future role-gated
-          notifications (e.g. admin-only events) can hook into useRole(). */}
       <NotificationProvider>
-        {/* overflow-x-hidden is a defensive safety net — any single child that
-            accidentally exceeds the viewport width (wide podium, table, image,
-            etc.) gets clipped at the layout boundary instead of horizontally
-            scrolling the entire page on mobile. */}
-        <div className="flex flex-col min-h-screen bg-surface-page overflow-x-hidden">
-          <TopBar
-            onLogout={handleLogout}
-            avatarUrl={auth?.profile?.avatar_url ?? null}
-            displayName={auth?.profile?.full_name ?? ""}
-          />
-          <main className="flex-1 w-full pt-16">
-            {children}
-          </main>
-          <Toaster />
+        {/* clip, not hidden: hidden would create a scroll container and break sticky toolbars. */}
+        <div className="flex min-h-screen flex-col overflow-x-clip bg-ia-bg">
+          <TopBar onLogout={handleLogout} avatarUrl={auth.profile?.avatar_url} displayName={auth.profile?.full_name ?? ""} />
+          <main className="w-full flex-1 pt-16">{children}</main>
         </div>
       </NotificationProvider>
     </RoleProvider>
