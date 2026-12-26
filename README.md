@@ -400,7 +400,7 @@ Built by a 5-person student team from UP Cebu for IskoLaro 2026.
 |---|---|
 | **Dominique Himaya** | Team Lead |
 | **Francis Betonio** | Full Stack Developer |
-| **Andre Milan** | Full Stack Developer |
+| **Andre Arañas** | Full Stack Developer |
 | **Jonel Dinopol** | Full Stack Developer |
 | **Rex Escarro** | Full Stack Developer |
 

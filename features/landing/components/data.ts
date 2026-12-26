@@ -36,7 +36,7 @@ export interface TeamMember {
 export const TEAM: TeamMember[] = [
   { name: "Dominique Himaya", role: "Team Lead",            photo: "/dom.jpg"   },
   { name: "Francis Betonio",  role: "Full Stack Developer", photo: "/ako.jpg"   },
-  { name: "Andre Milan",      role: "Full Stack Developer", photo: "/andre.jpg" },
+  { name: "Andre Arañas",      role: "Full Stack Developer", photo: "/andre.jpg" },
   { name: "Jonel Dinopol",    role: "Full Stack Developer", photo: "/jonel.jpg" },
   { name: "Rex Escarro",      role: "Full Stack Developer", photo: "/rex.jpg"   },
 ];
