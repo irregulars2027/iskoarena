@@ -165,7 +165,7 @@ function esportsPhotos(): string[] {
     "/sport/esports/IMG_1926.JPG",
     "/sport/esports/IMG_1927.JPG",
     "/sport/esports/IMG_1936.JPG",
-    "/sport/esports/IMG_4448.png",
+    "/sport/esports/IMG_4448.jpg",
     "/sport/esports/IMG_8332.JPG",
   ];
 }
